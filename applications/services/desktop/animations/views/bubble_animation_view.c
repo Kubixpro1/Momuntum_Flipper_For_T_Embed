@@ -38,6 +38,18 @@ struct BubbleAnimationView {
 static void bubble_animation_activate(BubbleAnimationView* view, bool force);
 static void bubble_animation_activate_right_now(BubbleAnimationView* view);
 
+static void bubble_animation_start_timer(BubbleAnimationView* view, uint8_t frame_rate) {
+    furi_assert(view);
+
+    if(frame_rate == 0) {
+        furi_timer_stop(view->timer);
+        return;
+    }
+
+    uint32_t interval_ms = 1000U / frame_rate;
+    furi_timer_start(view->timer, MAX(interval_ms, 1U));
+}
+
 static uint8_t bubble_animation_get_frame_index(BubbleAnimationViewModel* model) {
     furi_assert(model);
     uint8_t icon_index = 0;
@@ -45,6 +57,8 @@ static uint8_t bubble_animation_get_frame_index(BubbleAnimationViewModel* model)
 
     if(model->current_frame < animation->passive_frames) {
         icon_index = model->current_frame;
+    } else if(animation->active_frames == 0) {
+        icon_index = animation->passive_frames - 1;
     } else {
         icon_index =
             (model->current_frame - animation->passive_frames) % animation->active_frames +
@@ -211,7 +225,7 @@ static void bubble_animation_activate_right_now(BubbleAnimationView* view) {
     view_commit_model(view->view, true);
 
     if(frame_rate) {
-        furi_timer_start(view->timer, 1000 / frame_rate);
+        bubble_animation_start_timer(view, frame_rate);
     }
 }
 
@@ -219,6 +233,13 @@ static void bubble_animation_next_frame(BubbleAnimationViewModel* model) {
     furi_assert(model);
 
     if(!model->current) {
+        return;
+    }
+
+    if(model->current->active_frames == 0) {
+        if(model->current->passive_frames > 0) {
+            model->current_frame = (model->current_frame + 1) % model->current->passive_frames;
+        }
         return;
     }
 
@@ -315,9 +336,7 @@ static void bubble_animation_enter(void* context) {
     }
     view_commit_model(view->view, false);
 
-    if(frame_rate) {
-        furi_timer_start(view->timer, 1000 / frame_rate);
-    }
+    bubble_animation_start_timer(view, frame_rate);
 }
 
 static void bubble_animation_exit(void* context) {
@@ -392,7 +411,7 @@ void bubble_animation_view_set_animation(
     model->active_cycle = 0;
     view_commit_model(view->view, true);
 
-    furi_timer_start(view->timer, 1000 / new_animation->icon_animation.frame_rate);
+    bubble_animation_start_timer(view, new_animation->icon_animation.frame_rate);
 }
 
 void bubble_animation_freeze(BubbleAnimationView* view) {
@@ -418,7 +437,7 @@ void bubble_animation_unfreeze(BubbleAnimationView* view) {
     frame_rate = model->current->icon_animation.frame_rate;
     view_commit_model(view->view, true);
 
-    furi_timer_start(view->timer, 1000 / frame_rate);
+    bubble_animation_start_timer(view, frame_rate);
     bubble_animation_activate(view, false);
 }
 
