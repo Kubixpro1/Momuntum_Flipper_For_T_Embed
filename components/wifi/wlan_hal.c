@@ -1319,6 +1319,12 @@ bool wlan_hal_set_user_enabled(bool enabled) {
         wlan_hal_cancel_boot_time_sync();
         wlan_hal_cancel_manual_time_sync();
         if(s_user_enabled && s_started) {
+            /* Online consumers such as DualBoot can enable an already-running
+             * STA after its previous connection was lost. Reconnect to the
+             * saved network unless a reconnect attempt is already underway. */
+            if(!s_wifi_connected && !s_wifi_auto_reconnect) {
+                wlan_hal_connect_saved_network();
+            }
             return true;
         }
         if(!wlan_hal_start()) {
