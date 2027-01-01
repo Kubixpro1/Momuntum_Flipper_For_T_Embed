@@ -6,6 +6,8 @@
 #include <furi_hal_power.h>
 #include <flipper_format/flipper_format.h>
 
+#define TAG "FindMyState"
+
 bool findmy_state_load(FindMyState* out_state) {
     FindMyState state;
 
@@ -138,7 +140,9 @@ void findmy_state_apply(FindMyState* state) {
 
     // Start beacon if configured
     if(state->beacon_active) {
-        furi_check(furi_hal_bt_extra_beacon_start());
+        if(!furi_hal_bt_extra_beacon_start()) {
+            FURI_LOG_E(TAG, "Beacon start failed; BLE stack may be unavailable");
+        }
     }
 }
 
