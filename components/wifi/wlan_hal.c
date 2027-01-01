@@ -4,6 +4,7 @@
 #include <esp_wifi.h>
 #include <esp_private/wifi.h>
 #include <esp_netif.h>
+#include <sdkconfig.h>
 #include <esp_netif_sntp.h>
 #include <esp_http_client.h>
 #include <esp_crt_bundle.h>
@@ -1429,6 +1430,9 @@ uint8_t wlan_hal_get_last_disconnect_reason(void) {
 }
 
 static bool wlan_hal_connect_saved_network(void) {
+#if CONFIG_FURI_HAL_USB_ONLY
+    return false; /* Auto-reconnect crashes this build; connect from the WiFi app */
+#endif
     char ssid[33] = {0};
     char password[65] = {0};
 
