@@ -133,3 +133,12 @@ jobs:
           # Users unzip and immediately run flash_linux.sh or flash_windows.bat.
           path: artifact_staging/
           retention-days: 30
+
+      - name: Upload debug symbols
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.board.artifact_name }}-debug-symbols
+          path: |
+            ${{ matrix.board.build_dir }}/furi_esp32.elf
+            ${{ matrix.board.build_dir }}/furi_esp32.map
+          retention-days: 30
