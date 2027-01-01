@@ -1,0 +1,12 @@
+menu "Furi HAL power"
+
+    config FURI_HAL_USB_ONLY
+        bool "Run from USB only (dead or missing battery)"
+        depends on IDF_TARGET_ESP32S3
+        default y
+        help
+            For a T-Embed CC1101 with a broken battery. Turns off charging and
+            the OTG boost, disconnects the battery from the system rail and
+            raises the USB input current limit early in boot.
+
+endmenu

@@ -10,6 +10,8 @@
 #include "furi_hal_bq25896.h"
 #include "boards/board.h"
 
+#include <sdkconfig.h>
+
 #include <driver/i2c.h>
 #include <esp_log.h>
 #include <string.h>
@@ -28,6 +30,7 @@ static const char* TAG = "BQ25896";
 #define REG05   0x05    /* Pre-charge / termination current */
 #define REG06   0x06    /* Charge voltage limit (VREG) */
 #define REG07   0x07    /* Charge timer, watchdog */
+#define REG09   0x09    /* BATFET control */
 #define REG0A   0x0A    /* Boost voltage/current */
 #define REG0B   0x0B    /* Status: VBUS, CHG, PG */
 #define REG0C   0x0C    /* Fault flags */
@@ -39,6 +42,11 @@ static const char* TAG = "BQ25896";
 #define REG14   0x14    /* Reset, device ID */
 
 static bool bq25896_present = false;
+
+#if CONFIG_FURI_HAL_USB_ONLY
+/* Input current limit while running from USB alone: IINLIM = 100mA + code * 50mA */
+#define BQ25896_USB_ONLY_IINLIM_MA 1500
+#endif
 
 static bool bq25896_read_reg(uint8_t reg, uint8_t* val) {
     i2c_cmd_handle_t cmd = i2c_cmd_link_create();
@@ -66,6 +74,58 @@ static bool bq25896_write_reg(uint8_t reg, uint8_t val) {
     return err == ESP_OK;
 }
 
+#if CONFIG_FURI_HAL_USB_ONLY
+static bool bq25896_update_reg(uint8_t reg, uint8_t clear, uint8_t set) {
+    uint8_t val = 0;
+    if(!bq25896_read_reg(reg, &val)) return false;
+    return bq25896_write_reg(reg, (uint8_t)((val & ~clear) | set));
+}
+
+void furi_hal_bq25896_usb_only_init(void) {
+#if defined(BOARD_PIN_QWIIC_SDA) && defined(BOARD_PIN_QWIIC_SCL)
+    const i2c_config_t conf = {
+        .mode = I2C_MODE_MASTER,
+        .sda_io_num = BOARD_PIN_QWIIC_SDA,
+        .scl_io_num = BOARD_PIN_QWIIC_SCL,
+        .sda_pullup_en = GPIO_PULLUP_ENABLE,
+        .scl_pullup_en = GPIO_PULLUP_ENABLE,
+        .master.clk_speed = 100000,
+    };
+    if(i2c_param_config(BQ_I2C_PORT, &conf) != ESP_OK ||
+       i2c_driver_install(BQ_I2C_PORT, I2C_MODE_MASTER, 0, 0, 0) != ESP_OK) {
+        ESP_LOGE(TAG, "USB-only: I2C init failed");
+        return;
+    }
+
+    /* Watchdog off first, otherwise the charger reverts to its defaults
+     * (charging on) about 40s later. */
+    bool ok = bq25896_update_reg(REG07, 0x30, 0x00);
+    /* Charging and OTG boost off. */
+    ok = ok && bq25896_update_reg(REG03, 0x30, 0x00);
+    /* Keep D+/D- detection and the optimizer from lowering the input limit. */
+    ok = ok && bq25896_update_reg(REG02, 0x11, 0x00);
+    /* Leave HiZ, ignore the ILIM pin, raise the input current limit. */
+    ok = ok && bq25896_write_reg(REG00, (BQ25896_USB_ONLY_IINLIM_MA - 100) / 50);
+
+    /* Disconnect the bad cell, but only with good USB power: otherwise this
+     * would cut the board's only supply. */
+    uint8_t status = 0;
+    if(ok && bq25896_read_reg(REG0B, &status) && (status & 0x04)) {
+        ok = bq25896_update_reg(REG09, 0x08, 0x20);
+    }
+
+    if(ok) {
+        ESP_LOGW(TAG, "USB-only mode: charging off, REG0B=0x%02X", status);
+    } else {
+        ESP_LOGE(TAG, "USB-only: charger setup failed");
+    }
+
+    /* furi_hal_power_init() installs the bus again later. */
+    i2c_driver_delete(BQ_I2C_PORT);
+#endif
+}
+#endif
+
 bool furi_hal_bq25896_init(void) {
     /* I2C bus assumed already initialized by BQ27220 */
 
@@ -78,6 +138,14 @@ bool furi_hal_bq25896_init(void) {
 
     uint8_t dev_id = (reg14 >> 3) & 0x07;
     ESP_LOGI(TAG, "BQ25896 found: REG14=0x%02X dev_id=%u", reg14, dev_id);
+
+#if CONFIG_FURI_HAL_USB_ONLY
+    /* Already configured early in boot: do not re-enable charging here. */
+    bq25896_present = true;
+    uint8_t adc = 0;
+    if(bq25896_read_reg(REG02, &adc)) bq25896_write_reg(REG02, adc | 0xC0);
+    return true;
+#endif
 
     /* Skip hard reset — preserves charger state across reboots.
      * STM32 firmware does reset but has dedicated I2C bus; shared bus is more sensitive. */
@@ -100,7 +168,8 @@ bool furi_hal_bq25896_init(void) {
     /* Set charge current limit (REG04): 1200mA — safe for T-Embed battery
      * Default is 2048mA which is too high for small batteries, causing
      * premature charge termination (current drops below ITERM immediately) */
-    uint8_t reg04 = bq25896_read_reg(REG04, &reg04);
+    uint8_t reg04 = 0;
+    bq25896_read_reg(REG04, &reg04);
     reg04 &= 0x80; /* preserve EN_PUMPX (bit 7) */
     reg04 |= (BQ25896_CHARGE_LIMIT >> 6); /* divide by 64, steps of 64mA */
     bq25896_write_reg(REG04, reg04);
@@ -147,6 +216,9 @@ bool furi_hal_bq25896_is_charging_done(void) {
 }
 
 void furi_hal_bq25896_enable_charging(void) {
+#if CONFIG_FURI_HAL_USB_ONLY
+    return; /* No usable battery */
+#endif
     if(!bq25896_present) return;
     uint8_t reg03 = 0;
     bq25896_read_reg(REG03, &reg03);
@@ -217,6 +289,9 @@ void furi_hal_bq25896_set_vreg_voltage_mv(uint16_t vreg_mv) {
 }
 
 void furi_hal_bq25896_enable_otg(void) {
+#if CONFIG_FURI_HAL_USB_ONLY
+    return; /* No usable battery */
+#endif
     if(!bq25896_present) return;
     uint8_t reg03 = 0;
     bq25896_read_reg(REG03, &reg03);

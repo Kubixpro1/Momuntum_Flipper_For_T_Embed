@@ -3,6 +3,8 @@
 #include <furi_hal_gpio.h>
 #include <esp_log.h>
 #include <nvs_flash.h>
+#include <sdkconfig.h>
+#include "furi_hal_bq25896.h"
 
 static const char* TAG = "FuriHal";
 
@@ -18,6 +20,10 @@ void furi_hal_init_early(void) {
     furi_hal_gpio_init_simple(&pwr_en, GpioModeOutputPushPull);
     furi_hal_gpio_write(&pwr_en, true);
     ESP_LOGI(TAG, "PWR_EN GPIO%d set HIGH", BOARD_PIN_PWR_EN);
+#endif
+
+#if CONFIG_FURI_HAL_USB_ONLY
+    furi_hal_bq25896_usb_only_init();
 #endif
 
 #ifdef BOARD_PIN_NRF24_CSN

@@ -13,6 +13,10 @@ extern "C" {
 #endif
 
 bool furi_hal_bq25896_init(void);
+
+/** Run from USB with a dead or missing battery (CONFIG_FURI_HAL_USB_ONLY).
+ * Call before anything that draws significant current. */
+void furi_hal_bq25896_usb_only_init(void);
 bool furi_hal_bq25896_is_present(void);
 
 bool furi_hal_bq25896_is_charging(void);
