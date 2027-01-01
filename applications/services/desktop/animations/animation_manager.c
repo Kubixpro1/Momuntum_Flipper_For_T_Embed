@@ -713,14 +713,15 @@ static void animation_manager_switch_to_one_shot_view(AnimationManager* animatio
     animation_manager->one_shot_view = one_shot_view_alloc();
     one_shot_view_set_interact_callback(
         animation_manager->one_shot_view, animation_manager_interact_callback, animation_manager);
+    /* One level-agnostic animation, as Momentum does. The old pair literally drew
+    * "2" and "3" and anything past level 2 hit furi_crash() -- survivable only
+    * while three levels was the ceiling. */
+    /* Initialize the model before publishing this view to the GUI thread. */
+    one_shot_view_start_animation(animation_manager->one_shot_view, &A_Levelup_128x64);
     View* prev_view = bubble_animation_get_view(animation_manager->animation_view);
     View* next_view = one_shot_view_get_view(animation_manager->one_shot_view);
     view_stack_remove_view(animation_manager->view_stack, prev_view);
     view_stack_add_view(animation_manager->view_stack, next_view);
-    /* One level-agnostic animation, as Momentum does. The old pair literally drew
-    * "2" and "3" and anything past level 2 hit furi_crash() -- survivable only
-    * while three levels was the ceiling. */
-    one_shot_view_start_animation(animation_manager->one_shot_view, &A_Levelup_128x64);
 }
 
 static void animation_manager_switch_to_animation_view(AnimationManager* animation_manager) {
